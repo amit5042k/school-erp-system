@@ -37,6 +37,17 @@ export default function LicencePage() {
     } catch (ex: any) { setMsg({ text: ex.message, ok: false }); load(); }
     finally { setBusy(false); }
   }
+  const [fileText, setFileText] = useState('');
+  async function uploadFile(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setMsg(null);
+    try {
+      await api<Status>('/licence/file', { method: 'POST', body: JSON.stringify({ licence: fileText }) });
+      setMsg({ text: 'Licence file accepted.', ok: true });
+      setTimeout(() => window.location.reload(), 1500);
+    } catch (ex: any) { setMsg({ text: ex.message, ok: false }); }
+    finally { setBusy(false); }
+  }
   async function checkNow() {
     setBusy(true); setMsg(null);
     try { const r = await api<Status>('/licence/check-now', { method: 'POST' }); if (s && (r.status !== s.status || r.readOnly !== s.readOnly)) window.location.reload(); else setS(r); } catch (ex: any) { setMsg({ text: ex.message, ok: false }); }
@@ -71,6 +82,7 @@ export default function LicencePage() {
             {row(s.trial ? 'Trial ends' : 'Valid until', s.expires_on ? `${fmtDate(s.expires_on)}${s.days_left != null && s.days_left >= 0 ? ` (${s.days_left} day${s.days_left === 1 ? '' : 's'} left)` : ''}` : 'No expiry')}
             {!s.trial && row('Plan', s.plan?.name || 'All modules')}
             {!s.trial && row('Students', s.max_students ? `${s.students ?? 0} of ${s.max_students}` : `${s.students ?? 0} (no limit)`)}
+            {(s as any).source === 'licence file' && row('Licensed by', 'Licence file (offline)')}
             {s.checked_at && row('Last checked', fmtDateTime(s.checked_at))}
             {s.last_error && row('Last check', <span className="text-red-700">{s.last_error}</span>)}
             {s.email && superAdmin && <button className="btn bg-gray-200 mt-3" disabled={busy} onClick={checkNow}>Check now</button>}
@@ -87,6 +99,15 @@ export default function LicencePage() {
                 <button className="btn btn-primary" disabled={busy}>{busy ? 'Checking…' : 'Activate'}</button>
               </form>
             ) : <p className="text-gray-600">Only the Super Admin can register the licence.</p>}
+            {superAdmin && (
+              <form onSubmit={uploadFile} className="space-y-2 mt-5 pt-4 border-t">
+                <h3 className="font-semibold text-brand-700">No internet on this server?</h3>
+                <p className="text-gray-600">Upload the licence file your ERP provider sent you instead.</p>
+                <input type="file" accept=".json,application/json" className="text-sm"
+                  onChange={async e => { const f = e.target.files?.[0]; if (f) setFileText(await f.text()); }} />
+                <button className="btn bg-gray-200" disabled={busy || !fileText}>Use licence file</button>
+              </form>
+            )}
           </div>
         </div>
       )}

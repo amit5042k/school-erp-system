@@ -35,7 +35,14 @@ const GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 const CACHE_FILE = process.env.LICENSE_CACHE_FILE
   || path.join(path.dirname(process.env.DB_PATH || path.join(__dirname, '..', '..', 'data', 'school.sqlite')), 'licence-cache.json');
 
-let publicKey = process.env.LICENSE_PUBLIC_KEY || '';
+// The provider's public key built into this version (config/licence-public-key.pem, from the Licences page). When it
+// is there it is the only key accepted: no setting can replace it, so a school running its own copy can't approve its
+// own licence with a licence server or licence file of its own.
+const BUILT_IN_KEY = (() => {
+  try { const k = fs.readFileSync(path.join(__dirname, '..', 'config', 'licence-public-key.pem'), 'utf8').trim(); return /BEGIN PUBLIC KEY/.test(k) ? k : ''; }
+  catch { return ''; }
+})();
+let publicKey = BUILT_IN_KEY || process.env.LICENSE_PUBLIC_KEY || '';
 if (!publicKey && process.env.LICENSE_PUBLIC_KEY_FILE) {
   try { publicKey = fs.readFileSync(process.env.LICENSE_PUBLIC_KEY_FILE, 'utf8'); }
   catch (e) { console.error('Licence: cannot read LICENSE_PUBLIC_KEY_FILE:', e.message); }
@@ -51,6 +58,7 @@ db.exec(`
     email TEXT, domain TEXT, public_key TEXT, last_error TEXT, last_checked_at TEXT
   );
 `);
+try { db.exec('ALTER TABLE licence_install ADD COLUMN offline_token TEXT'); } catch (e) { if (!/duplicate column/i.test(e.message)) throw e; }
 db.prepare('INSERT OR IGNORE INTO licence_install (id, install_id, first_start) VALUES (1, ?, ?)').run(crypto.randomUUID(), today());
 const install = () => db.prepare('SELECT * FROM licence_install WHERE id = 1').get();
 // Schools hosted by the provider come with their registered email and address already set (LICENSE_EMAIL,
@@ -60,6 +68,8 @@ if (MODE === 'email' && process.env.LICENSE_EMAIL && !install().email) {
     String(process.env.PUBLIC_URL || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '').replace(/^www\./, '') || null);
 }
 if (MODE === 'email' && !publicKey && install().public_key) publicKey = install().public_key;
+// Whose signatures this install trusts: the built-in key, a configured one, or the one its licence server sent first.
+const keySource = () => (BUILT_IN_KEY ? 'built-in' : process.env.LICENSE_PUBLIC_KEY || process.env.LICENSE_PUBLIC_KEY_FILE ? 'setting' : publicKey ? 'licence server' : null);
 
 // Student cap enforced in the database too, so no code path can go past it.
 db.exec(`
@@ -88,6 +98,8 @@ function readLicence(raw) {
     if (!token) throw new Error('licence is not signed');
     return jwt.verify(token, publicKey, { algorithms: ['RS256'] });
   }
+  // Without any key nothing can be checked: an unsigned licence file would let anyone write their own.
+  if (MODE === 'file') throw new Error('this licence file can\'t be checked: this version has no licence key');
   if (looksJwt) return jwt.decode(text);
   const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
   return obj && obj.token ? jwt.decode(obj.token) : obj;
@@ -147,7 +159,9 @@ async function fetchByEmail() {
       publicKey = body.public_key;
       db.prepare('UPDATE licence_install SET public_key = ? WHERE id = 1').run(publicKey);
     }
-    const licence = readLicence(body.token);
+    let licence;
+    try { licence = readLicence(body.token); }
+    catch (e) { throw Object.assign(new Error(`the licence server's reply is not signed by your ERP provider (${e.message})`), { definite: true }); }
     if (String(licence.email || '').toLowerCase() !== String(me.email).toLowerCase()) throw new Error('the licence is for another email');
     const entry = { raw: body.token, licence, fetched_at: Date.now(), source: 'server' };
     saveCache({ raw: entry.raw, fetched_at: entry.fetched_at, source: 'server' });
@@ -168,7 +182,9 @@ async function refresh(force = false) {
         const raw = fs.readFileSync(FILE, 'utf8');
         current = { raw, licence: readLicence(raw), fetched_at: Date.now(), source: 'file' };
       } else if (MODE === 'email') {
-        if (install().email) current = await fetchByEmail();
+        const me = install();
+        if (me.offline_token) current = { raw: me.offline_token, licence: readLicence(me.offline_token), fetched_at: Date.now(), source: 'licence file' };
+        else if (me.email) current = await fetchByEmail();
         else current = null;   // not registered yet: the trial applies
       } else {
         current = await fetchFromServer();
@@ -177,7 +193,7 @@ async function refresh(force = false) {
       console.error('Licence check failed:', e.message);
       if (MODE === 'email') {
         db.prepare('UPDATE licence_install SET last_error = ?, last_checked_at = ? WHERE id = 1').run(String(e.message).slice(0, 300), new Date().toISOString());
-        if (e.definite) { current = null; try { fs.unlinkSync(CACHE_FILE); } catch (_) { /* none */ } }
+        if (e.definite || install().offline_token) { current = null; try { fs.unlinkSync(CACHE_FILE); } catch (_) { /* none */ } }
         else if (!current) current = loadCache();
       } else if (!current) current = loadCache();
     } finally { inflight = null; }
@@ -202,6 +218,7 @@ function state() {
       days_left: Math.round((Date.parse(ends) - Date.parse(t)) / 86400000), areas: null, max_students: null,
       reason: over ? `The ${TRIAL_DAYS}-day free trial ended on ${ends}${me.email ? '' : '. Enter the school\'s registered email on the Licence page'}` : null,
       email: me.email || null, domain: me.domain || null, last_error: me.last_error || null, checked_at: me.last_checked_at || null,
+      key: keySource(),
     };
   }
   if (!lic) return { mode: MODE, status: 'unverified', readOnly: true, areas: null, reason: 'The licence could not be verified' };
@@ -222,7 +239,9 @@ function state() {
     school_name: lic.school_name || null, code: lic.code || null,
     plan: lic.plan ? { key: lic.plan.key || null, name: lic.plan.name || null } : null,
     areas, max_students: lic.max_students ?? null, checked_at: current?.fetched_at ? new Date(current.fetched_at).toISOString() : null,
-    ...(MODE === 'email' ? { email: install().email || null, domain: lic.domain || install().domain || null, last_error: install().last_error || null } : {}),
+    ...(MODE === 'email' ? { email: install().email || null, domain: lic.domain || install().domain || null, last_error: install().last_error || null,
+      source: current?.source || null } : {}),
+    key: keySource(),
   };
 }
 
@@ -286,12 +305,32 @@ function registerRoot(app) {
     const email = String(req.body?.email || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter the registered email address' });
     const domain = normDomain(process.env.PUBLIC_URL || req.get('x-forwarded-host') || req.get('host'));
-    db.prepare('UPDATE licence_install SET email = ?, domain = ?, last_error = NULL WHERE id = 1').run(email, domain);
+    db.prepare('UPDATE licence_install SET email = ?, domain = ?, last_error = NULL, offline_token = NULL WHERE id = 1').run(email, domain);
     current = null;
     await refresh(true);
     const s = state();
     if (s.last_error) return res.status(400).json({ ...s, error: `Not activated: ${s.last_error}` });
     res.json(s);
+  });
+  // Schools without internet: the provider's signed licence file, pasted or uploaded by the Super Admin.
+  app.post('/api/licence/file', authRequired, express.json({ limit: '64kb' }), async (req, res) => {
+    if ((req.user.base_role || req.user.role) !== 'admin') return res.status(403).json({ error: 'Only the Super Admin can register the licence' });
+    if (MODE !== 'email') return res.status(400).json({ error: 'This install does not use email licences' });
+    if (!publicKey) return res.status(400).json({ error: 'This version has no licence key to check the file with. Ask your ERP provider for the current version.' });
+    let raw = req.body?.licence;
+    try { if (typeof raw === 'string' && raw.trim().startsWith('{')) raw = JSON.parse(raw); } catch { /* not JSON: maybe the token itself */ }
+    const token = typeof raw === 'string' ? raw.trim() : raw?.token;
+    if (!token) return res.status(400).json({ error: 'Choose the licence file you received' });
+    let lic;
+    try { lic = jwt.verify(token, publicKey, { algorithms: ['RS256'] }); }
+    catch (e) { return res.status(400).json({ error: /expired/i.test(e.message) ? 'This licence file has expired' : 'This is not a licence file signed by your ERP provider' }); }
+    const here = normDomain(process.env.PUBLIC_URL || req.get('x-forwarded-host') || req.get('host'));
+    if (lic.domain && here && normDomain(lic.domain) !== here) return res.status(400).json({ error: `This licence is for ${lic.domain}, not ${here}` });
+    db.prepare('UPDATE licence_install SET email = ?, domain = ?, offline_token = ?, last_error = NULL, last_checked_at = ? WHERE id = 1')
+      .run(String(lic.email || '').toLowerCase(), lic.domain || here || null, token, new Date().toISOString());
+    current = null;
+    await refresh(true);
+    res.json(state());
   });
   app.post('/api/licence/check-now', authRequired, async (req, res) => {
     if ((req.user.base_role || req.user.role) !== 'admin') return res.status(403).json({ error: 'Only the Super Admin can do this' });

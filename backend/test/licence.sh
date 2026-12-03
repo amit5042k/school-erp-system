@@ -69,5 +69,28 @@ node -e "const D=require('better-sqlite3');const d=new D('$TMP/school.sqlite');d
 check "read-only after the trial" "$(curl -s -X POST $S/licence/check-now -H "$HC" | j 'x.status+"/"+x.readOnly')" "expired/true"
 check "changes refused after the trial" "$(newclass)" 402
 
+echo "--- self-hosted copy with the provider's key built in"
+# A copy of the backend with the issuer's public key in config/licence-public-key.pem, like the release package.
+KB="$TMP/kb"; mkdir -p "$KB"; cp -r src "$KB/src"; ln -s "$(cd .. && pwd)/node_modules" "$TMP/node_modules"
+curl -s $I/licences/public-key -H "$HI" | j 'x.public_key' > "$KB/src/config/licence-public-key.pem"
+# A fake licence server the school might run itself (its own key), with a licence for the same email.
+FK=$(start fake $((CP + 10)) LICENSE_ISSUER=true); for _ in $(seq 1 40); do curl -sf "localhost:$((CP + 10))/api/health" >/dev/null && break; sleep 0.25; done
+HF="Authorization: Bearer $(login $((CP + 10)))"
+curl -s -X POST localhost:$((CP + 10))/api/licences -H "$HF" -H "$C" -d '{"email":"office@school.test","school_name":"Self-made"}' >/dev/null
+SP=$((CP + 11))
+(cd "$KB" && env PORT=$SP DB_PATH="$TMP/self.sqlite" UPLOAD_DIR="$TMP/self-up" BACKUP_DISABLED=true TZ=Asia/Kolkata JWT_SECRET=test-secret-0123456789abcdef \
+  ADMIN_PASSWORD=Start#2026x LICENSE_SERVER_URL=http://localhost:$((CP + 10)) LICENSE_PUBLIC_KEY="not the provider's" node ./src/server.js > "$TMP/self.log" 2>&1 &)
+for _ in $(seq 1 40); do curl -sf "localhost:$SP/api/health" >/dev/null && break; sleep 0.25; done
+HS="Authorization: Bearer $(login $SP)"; S2=localhost:$SP/api
+check "built-in key reported" "$(curl -s $S2/licence/status -H "$HS" | j 'x.key')" built-in
+check "a licence from the school's own server is refused" "$(curl -s -X POST $S2/licence/register -H "$HS" -H "$C" -d '{"email":"office@school.test"}' | j '/not signed by your ERP provider/.test(x.error)')" true
+check "still on trial" "$(curl -s $S2/licence/status -H "$HS" | j 'x.status')" trial
+FILE=$(curl -s $I/licences/$LID/file -H "$HI")
+check "edited licence file refused" "$(curl -s -X POST $S2/licence/file -H "$HS" -H "$C" -d "{\"licence\":$(echo "$FILE" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const f=JSON.parse(s);const [h,p,g]=f.token.split(".");const b=JSON.parse(Buffer.from(p,"base64url"));b.max_students=99999;f.token=[h,Buffer.from(JSON.stringify(b)).toString("base64url"),g].join(".");console.log(JSON.stringify(f))})')}" | j 'x.error')" "This is not a licence file signed by your ERP provider"
+check "provider's licence file activates it offline" "$(curl -s -X POST $S2/licence/file -H "$HS" -H "$C" -d "{\"licence\":$FILE}" | j 'x.status+"/"+x.source+"/"+x.email')" "active/licence file/office@school.test"
+curl -s -X PUT $I/licences/$LID -H "$HI" -H "$C" -d '{"status":"suspended"}' >/dev/null
+check "no licence file for a suspended licence" "$(code $I/licences/$LID/file -H "$HI")" 400
+kill $FK 2>/dev/null; for p in $(pgrep -f "node ./src/server.js"); do tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep -q "^PORT=$SP$" && kill $p; done
+
 echo; echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

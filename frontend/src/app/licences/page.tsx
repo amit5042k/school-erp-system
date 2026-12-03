@@ -55,6 +55,19 @@ export default function LicencesPage() {
     if (!confirm(`Delete the licence for ${l.school_name}?`)) return;
     try { await api(`/licences/${l.id}`, { method: 'DELETE' }); load(); } catch (ex: any) { setMsg({ text: ex.message, ok: false }); }
   }
+  async function downloadFile(l: Licence) {
+    try {
+      const f = await api<any>(`/licences/${l.id}/file`);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(f, null, 2)], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = `licence-${l.school_name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMsg({ text: `Licence file for ${l.school_name} downloaded (valid until ${f.valid_until}). Send it to the school; their Super Admin uploads it on the Licence page.`, ok: true });
+    } catch (ex: any) { setMsg({ text: ex.message, ok: false }); }
+  }
+  const [pub, setPub] = useState<string | null>(null);
+  async function showKey() {
+    try { setPub((await api<{ public_key: string }>('/licences/public-key')).public_key); } catch (ex: any) { setMsg({ text: ex.message, ok: false }); }
+  }
   async function showInstalls(id: number) {
     try { setInstalls({ id, rows: await api<Install[]>(`/licences/${id}/installs`) }); } catch (ex: any) { setMsg({ text: ex.message, ok: false }); }
   }
@@ -120,6 +133,7 @@ export default function LicencesPage() {
                   <td className="whitespace-nowrap text-xs">
                     <button className="text-brand-600 hover:underline mr-2" onClick={() => edit(l)}>Edit</button>
                     <button className="text-brand-600 hover:underline mr-2" onClick={() => showInstalls(l.id)}>Installs ({l.installs})</button>
+                    <button className="text-brand-600 hover:underline mr-2" title="For a school whose server has no internet" onClick={() => downloadFile(l)}>Licence file</button>
                     {!l.installs && <button className="text-red-600 hover:underline" onClick={() => remove(l)}>Delete</button>}
                   </td>
                 </tr>
@@ -129,6 +143,15 @@ export default function LicencesPage() {
           </tbody>
         </table>
         <button className="text-xs text-brand-600 underline mt-2" onClick={() => showInstalls(0)}>Checks from emails without a licence</button>
+      </div>
+
+      <div className="card p-4 mt-4 text-sm">
+        <h3 className="font-semibold text-brand-700 mb-1">Public key for self-hosted copies</h3>
+        <p className="text-gray-600 mb-2">Build this into every copy you give to a school that runs its own server
+          (file <code>backend/src/config/licence-public-key.pem</code>; the release package script does it for you). Such a copy then accepts only
+          licences signed here: a licence server or licence file of the school&apos;s own is refused. It is a public key: safe to share.</p>
+        {pub ? <textarea className="input font-mono text-xs" rows={9} readOnly value={pub} onFocus={e => e.target.select()} />
+          : <button className="btn bg-gray-200" onClick={showKey}>Show public key</button>}
       </div>
 
       {installs && (

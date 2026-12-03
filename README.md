@@ -216,6 +216,13 @@ valid-until date, or Active again) takes effect within 10 minutes, or at once wi
 Licence page. The Licences page also shows each install's last check, web address and number of students, and checks
 from emails that have no licence (schools still on their trial).
 
+**Schools that run their own server.** Give them a release package instead of your source code:
+`node scripts/make-release.js licence-public-key.pem` (copy the key from Licences › Public key into that file). The
+package has the compiled website, minified server code and your public key built in, so it accepts only licences
+signed by your licence server (a licence server or licence file of the school's own is refused), plus INSTALL.md for
+the school's IT person. Schools without internet upload a **licence file** (Licences › Licence file) on their Licence
+page instead of entering the email; it stops working on the licence's valid-until date.
+
 ## Staff roles and permissions
 
 Staff logins have a role: Principal, Academic Coordinator, IT Head, Office Superintendent, Clerk, Accountant,

@@ -62,6 +62,15 @@ function tooMany(ip) {
   return list.length > 120;
 }
 
+function payloadOf(lic) {
+  const areas = lic.areas ? JSON.parse(lic.areas) : null;
+  return {
+    email: lic.email, school_name: lic.school_name, domain: lic.domain || null, code: `L${lic.id}`,
+    status: lic.status, expires_on: lic.expires_on || null, max_students: lic.max_students ?? null,
+    plan: { key: lic.plan_name ? lic.plan_name.toLowerCase().replace(/[^a-z0-9]+/g, '-') : null, name: lic.plan_name || null, areas },
+  };
+}
+
 function check(req, res) {
   if (tooMany(req.ip)) return res.status(429).json({ error: 'Too many licence checks; try again later' });
   const b = req.body || {};
@@ -83,13 +92,7 @@ function check(req, res) {
     return res.status(403).json({ error: `This licence is for ${lic.domain}, not ${domain}` });
   }
   seen(lic.id, lic.status);
-  const areas = lic.areas ? JSON.parse(lic.areas) : null;
-  const payload = {
-    email: lic.email, school_name: lic.school_name, domain: lic.domain || null, code: `L${lic.id}`,
-    status: lic.status, expires_on: lic.expires_on || null, max_students: lic.max_students ?? null,
-    plan: { key: lic.plan_name ? lic.plan_name.toLowerCase().replace(/[^a-z0-9]+/g, '-') : null, name: lic.plan_name || null, areas },
-  };
-  const token = jwt.sign(payload, keys().private_key, { algorithm: 'RS256', expiresIn: '30d' });
+  const token = jwt.sign(payloadOf(lic), keys().private_key, { algorithm: 'RS256', expiresIn: '30d' });
   res.json({ token, public_key: keys().public_key });
 }
 
@@ -158,6 +161,23 @@ const h = {
     db.prepare('DELETE FROM lic_licences WHERE id = ?').run(cur.id);
     res.json({ ok: true });
   },
+  // The key to build into the self-hosted package (backend/src/config/licence-public-key.pem). Public: safe to share.
+  publicKey(req, res) { res.json({ public_key: keys().public_key }); },
+  // A signed licence file for a school whose server has no internet. It stops working on its expiry date (or after a
+  // year when the licence has none), so the school comes back for a new file; a suspended licence can't get one.
+  file(req, res) {
+    const lic = db.prepare('SELECT * FROM lic_licences WHERE id = ?').get(req.params.id);
+    if (!lic) throw err(404, 'Licence not found');
+    if (lic.status === 'suspended') throw err(400, 'This licence is suspended');
+    const today = new Date().toISOString().slice(0, 10);
+    if (lic.expires_on && lic.expires_on < today) throw err(400, 'This licence has expired; set a new valid-until date first');
+    const until = lic.expires_on ? Date.parse(`${lic.expires_on}T23:59:59+05:30`) : Date.now() + 365 * 864e5;
+    const token = jwt.sign({ ...payloadOf(lic), offline: true }, keys().private_key, { algorithm: 'RS256', expiresIn: Math.max(60, Math.round((until - Date.now()) / 1000)) });
+    const name = `licence-${lic.school_name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.json`;
+    res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
+    res.json({ format: 'school-erp-licence', school_name: lic.school_name, email: lic.email, domain: lic.domain || null,
+      valid_until: lic.expires_on || new Date(until).toISOString().slice(0, 10), token });
+  },
   installs(req, res) {
     res.json(db.prepare('SELECT * FROM lic_installs WHERE licence_id = ? OR (? = 0 AND licence_id IS NULL) ORDER BY last_seen DESC LIMIT 200')
       .all(Number(req.params.id) || null, Number(req.params.id) || 0));
@@ -177,6 +197,8 @@ function register(router) {
   router.put('/licences/:id', ...A, safe(h.update));
   router.delete('/licences/:id', ...A, safe(h.remove));
   router.get('/licences/:id/installs', ...A, safe(h.installs));
+  router.get('/licences/public-key', ...A, safe(h.publicKey));
+  router.get('/licences/:id/file', ...A, safe(h.file));
 }
 
 module.exports = { register, registerRoot };
