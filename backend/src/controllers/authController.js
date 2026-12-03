@@ -33,8 +33,9 @@ exports.login = (req, res) => {
   const ok = bcrypt.compareSync(password, user ? user.password_hash : DUMMY_HASH) && !!user;
   // Staff roles (principal, accountant, ...) sit on the 'teacher' base, so "staff" choices on the login form match both.
   const staffPick = role === 'admin' || role === 'teacher';
-  const roleOk = !role || user.role === role || (staffPick && (user.role === 'admin' || user.role === 'teacher'));
+  // Unknown username or wrong password: the same answer either way (and never touch `user` before this point).
   if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+  const roleOk = !role || user.role === role || (staffPick && (user.role === 'admin' || user.role === 'teacher'));
   // The password is right but "Login As" is wrong: say which option to choose (only someone with the password sees this).
   if (!roleOk) {
     const pick = { admin: 'Administration / Office', teacher: 'Teacher / Staff', student: 'Student', parent: 'Parent' }[user.role];

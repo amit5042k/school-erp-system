@@ -32,9 +32,11 @@ db.prepare("UPDATE users SET role_key = 'teacher' WHERE role = 'teacher' AND rol
 let cache = null;
 function all() {
   if (!cache) {
+    // A role whose saved permissions can't be read gets no access, instead of stopping every staff sign-in.
+    const parse = (v, key) => { try { return v ? JSON.parse(v) : {}; } catch { console.error(`Role ${key}: unreadable permissions`); return {}; } };
     cache = new Map(db.prepare('SELECT * FROM staff_roles ORDER BY sort_order, name').all()
-      .map(r => [r.key, { key: r.key, name: r.name, builtin: !!r.builtin, sort_order: r.sort_order, perms: normalizePerms(JSON.parse(r.perms)),
-        actions: normalizeActions(r.actions ? JSON.parse(r.actions) : {}) }]));
+      .map(r => [r.key, { key: r.key, name: r.name, builtin: !!r.builtin, sort_order: r.sort_order, perms: normalizePerms(parse(r.perms, r.key)),
+        actions: normalizeActions(parse(r.actions, r.key)) }]));
   }
   return cache;
 }

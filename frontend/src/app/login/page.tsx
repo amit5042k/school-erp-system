@@ -18,12 +18,16 @@ export default function LoginPage() {
   const [remember, setRemember] = useState(true);
   const [forgot, setForgot] = useState(false);
   const [inApp, setInApp] = useState(false);
+  // Demo sign-ins are shown only on a development computer or a site built as a demo (NEXT_PUBLIC_DEMO=true), never
+  // on a school's real site, where they would tell everyone the admin username and point to accounts that don't exist.
+  const [demo, setDemo] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('expired')) setError(t('Your session has expired. Please sign in again.'));
     setInApp(navigator.userAgent.includes('SchoolERP-App'));
+    setDemo(process.env.NEXT_PUBLIC_DEMO === 'true' || ['localhost', '127.0.0.1'].includes(window.location.hostname));
     // Opened from the app's school picker: remember it for the "Change school" link.
     const picker = new URLSearchParams(window.location.search).get('picker');
     try { if (picker && /^https:\/\/[^/]+\/app$/.test(picker)) localStorage.setItem('erp_picker', picker); } catch { /* storage blocked */ }
@@ -182,14 +186,14 @@ export default function LoginPage() {
               ))}
             </div>
 
-            <div className="mt-6 border-t pt-4">
+            {demo && <div className="mt-6 border-t pt-4">
               <p className="text-xs text-gray-500 mb-2">{t('Demo credentials')}</p>
               <div className="text-xs text-gray-700 space-y-1">
                 <div><b>Admin:</b> admin / admin123</div>
                 <div><b>Teacher:</b> ritu / teacher123</div>
                 <div><b>Student:</b> ADM2025001 / student123</div>
               </div>
-            </div>
+            </div>}
           </div>
         </div>
       </main>

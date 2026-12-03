@@ -65,7 +65,12 @@ module.exports = function preUpdateBackup() {
   const last = fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : null;
   if (last === now) return;
   const d = new Date(), p = (n) => String(n).padStart(2, '0');
-  const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  let stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  // Two update starts within the same second (e.g. a restart loop) must not reuse, or later delete, an earlier copy.
+  for (let s = d.getSeconds() + 1; fs.existsSync(path.join(dir, `pre-update-${stamp}.sqlite`)) || fs.existsSync(path.join(dir, `pre-update-${stamp}-uploads`)); s++) {
+    const t = new Date(d.getTime() + (s - d.getSeconds()) * 1000);
+    stamp = `${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}`;
+  }
   const file = path.join(dir, `pre-update-${stamp}.sqlite`);
   try {
     fs.mkdirSync(dir, { recursive: true });

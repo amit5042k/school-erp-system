@@ -313,6 +313,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 </div>
               )}
             </div>
+            {/* Always in sight, on every page and screen size. */}
+            <button onClick={logout} title={t('Logout')} aria-label={t('Logout')}
+              className="flex items-center gap-1.5 rounded border border-white/40 px-2 py-1 text-xs sm:text-sm hover:bg-white/10">
+              <span aria-hidden>⏻</span><span className="hidden sm:inline">{t('Logout')}</span>
+            </button>
           </div>
         </header>
 

@@ -246,6 +246,8 @@ check "promoted students numbered after those already there, by name" "$(curl -s
 check "admission number unchanged" "$(curl -s $B/students/$RA -H "$HA" | j 'x.admission_no')" ROLLA
 curl -s -X POST $B/academic/promote/undo -H "$HA" -H "$C" -d '{}' >/dev/null
 check "undo restores the old roll numbers" "$(curl -s $B/students/$RA -H "$HA" | j 'x.roll_no')/$(curl -s $B/students/$RB -H "$HA" | j 'x.roll_no')" "1/7"
+echo "--- sign-in with a username that doesn't exist"
+for R in teacher admin student parent; do check "unknown user as $R: invalid credentials, not a server error" "$(code -X POST $B/auth/login -H "$C" -d "{\"username\":\"no_such_user\",\"password\":\"whatever1\",\"role\":\"$R\"}")" 401; done
 echo "--- staff logins"
 check "staff with a subject start as Teacher" "$(curl -s -X POST $B/teachers -H "$HA" -H "$C" -d '{"employee_no":"SUBJ1","full_name":"Subject Teacher","subject":"Maths","official_email":"subj1@test.example"}' | j 'x.login.created.role_key')" teacher
 check "staff without a subject start as Staff" "$(curl -s -X POST $B/teachers -H "$HA" -H "$C" -d '{"employee_no":"SUBJ2","full_name":"Office Clerk","subject":"-","official_email":"subj2@test.example"}' | j 'x.login.created.role_key')" staff
