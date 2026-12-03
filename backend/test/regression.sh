@@ -258,6 +258,7 @@ UQ2=$(curl -s -X POST $B/hr/employees -H "$HA" -H "$C" -d '{"employee_no":"UQ2",
 check "new staff with a taken official email refused" "$(code -X POST $B/hr/employees -H "$HA" -H "$C" -d '{"employee_no":"UQ3","full_name":"Uq 3","official_email":"UQ1@Test.Example"}')" 409
 check "changing to a taken official email refused" "$(code -X PUT $B/hr/employees/$UQ2 -H "$HA" -H "$C" -d '{"official_email":"uq1@test.example"}')" 409
 check "same on the Teachers screen" "$(code -X POST $B/teachers -H "$HA" -H "$C" -d '{"employee_no":"UQ4","full_name":"Uq 4","official_email":"uq1@test.example"}')" 409
+check "class differing only in capitals/spaces refused" "$(curl -s -X POST $B/classes -H "$HA" -H "$C" -d '{"name":"Dup Class","section":"Q"}' >/dev/null; code -X POST $B/classes -H "$HA" -H "$C" -d '{"name":" dup  class ","section":"q"}')" 409
 echo "--- staff logins"
 check "staff with a subject start as Teacher" "$(curl -s -X POST $B/teachers -H "$HA" -H "$C" -d '{"employee_no":"SUBJ1","full_name":"Subject Teacher","subject":"Maths","official_email":"subj1@test.example"}' | j 'x.login.created.role_key')" teacher
 check "staff without a subject start as Staff" "$(curl -s -X POST $B/teachers -H "$HA" -H "$C" -d '{"employee_no":"SUBJ2","full_name":"Office Clerk","subject":"-","official_email":"subj2@test.example"}' | j 'x.login.created.role_key')" staff
