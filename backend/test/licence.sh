@@ -69,6 +69,13 @@ node -e "const D=require('better-sqlite3');const d=new D('$TMP/school.sqlite');d
 check "read-only after the trial" "$(curl -s -X POST $S/licence/check-now -H "$HC" | j 'x.status+"/"+x.readOnly')" "expired/true"
 check "changes refused after the trial" "$(newclass)" 402
 
+echo "--- many schools on one server share an IP: licensed checks are never limited"
+curl -s -X PUT $I/licences/$LID -H "$HI" -H "$C" -d '{"status":"active","expires_on":"","domain":""}' >/dev/null
+OKS=0; for _ in $(seq 1 70); do [ "$(code -X POST $I/public/licence/check -H "$C" -d '{"email":"office@school.test","install_id":"x"}')" = 200 ] && OKS=$((OKS+1)); done
+check "70 checks in a row all answered" "$OKS" 70
+for _ in $(seq 1 60); do code -X POST $I/public/licence/check -H "$C" -d '{"email":"guess@nowhere.test"}' >/dev/null; done
+check "email guessing is still limited" "$(code -X POST $I/public/licence/check -H "$C" -d '{"email":"guess2@nowhere.test"}')" 429
+
 echo "--- self-hosted copy with the provider's key built in"
 # A copy of the backend with the issuer's public key in config/licence-public-key.pem, like the release package.
 KB="$TMP/kb"; mkdir -p "$KB"; cp -r src "$KB/src"; ln -s "$(cd .. && pwd)/node_modules" "$TMP/node_modules"

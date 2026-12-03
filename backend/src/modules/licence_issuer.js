@@ -54,12 +54,13 @@ if (ISSUER) {
 const keys = () => db.prepare('SELECT private_key, public_key FROM lic_keys WHERE id = 1').get();
 
 /* ---------- Public: a school's install asks for its licence ---------- */
-const hits = new Map();   // ip → [timestamps], a simple limit against email guessing
-function tooMany(ip) {
-  const now = Date.now(), list = (hits.get(ip) || []).filter(t => now - t < 60 * 60 * 1000);
-  list.push(now); hits.set(ip, list);
-  if (hits.size > 10000) hits.clear();
-  return list.length > 120;
+// Against email guessing, only failed lookups count (60 an hour per address). Many licensed schools hosted on one
+// server share an IP and check every 10 minutes; their successful checks are never limited.
+const misses = new Map();   // ip → [timestamps of failed lookups]
+const recentMisses = (ip) => (misses.get(ip) || []).filter(t => Date.now() - t < 60 * 60 * 1000);
+function miss(ip) {
+  const list = recentMisses(ip); list.push(Date.now()); misses.set(ip, list);
+  if (misses.size > 10000) misses.clear();
 }
 
 function payloadOf(lic) {
@@ -72,7 +73,7 @@ function payloadOf(lic) {
 }
 
 function check(req, res) {
-  if (tooMany(req.ip)) return res.status(429).json({ error: 'Too many licence checks; try again later' });
+  if (recentMisses(req.ip).length >= 60) return res.status(429).json({ error: 'Too many failed licence checks; try again later' });
   const b = req.body || {};
   const email = String(b.email || '').trim().toLowerCase();
   const domain = normDomain(b.domain);
@@ -86,9 +87,9 @@ function check(req, res) {
         ip = excluded.ip, students = excluded.students, result = excluded.result, last_seen = CURRENT_TIMESTAMP`)
       .run(installId, licenceId, email, domain || null, req.ip, Number.isInteger(b.students) ? b.students : null, result);
   };
-  if (!lic) { seen(null, 'no licence'); return res.status(404).json({ error: `No licence is registered for ${email}. Contact your ERP provider.` }); }
+  if (!lic) { seen(null, 'no licence'); miss(req.ip); return res.status(404).json({ error: `No licence is registered for ${email}. Contact your ERP provider.` }); }
   if (lic.domain && domain && normDomain(lic.domain) !== domain) {
-    seen(lic.id, `wrong address ${domain}`);
+    seen(lic.id, `wrong address ${domain}`); miss(req.ip);
     return res.status(403).json({ error: `This licence is for ${lic.domain}, not ${domain}` });
   }
   seen(lic.id, lic.status);

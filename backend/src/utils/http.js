@@ -12,6 +12,7 @@ const isBindError = (e) => /Too few parameter values|Too many parameter values|c
 function dbError(res, e) {
   const msg = String(e && e.message || '');
   if (msg.includes('LICENCE_STUDENT_CAP')) return res.status(403).json({ error: 'Your plan\'s student limit has been reached. Contact your ERP provider to upgrade.', code: 'LICENCE_STUDENT_CAP' });
+  if (msg.includes('OFFICIAL_EMAIL_TAKEN')) return res.status(409).json({ error: 'Another staff member already has this official email' });
   if (msg.includes('UNIQUE')) return res.status(409).json({ error: 'A record with these details already exists' });
   if (msg.includes('FOREIGN KEY')) return res.status(409).json({ error: 'This record is linked to other data (or refers to a record that does not exist)' });
   if (msg.includes('CHECK') || msg.includes('NOT NULL') || isBindError(e)) return res.status(400).json({ error: 'One or more fields have an invalid or missing value' });

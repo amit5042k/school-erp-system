@@ -609,6 +609,14 @@ exports.settings = {
     if (!sets.length) return res.status(400).json({ error: 'No fields provided' });
     const problem = badUrl(req.body.website, 'website') || badUrl(req.body.logo_url, 'logo_url');
     if (problem) return res.status(400).json({ error: problem });
+    if ('school_name' in req.body && !String(req.body.school_name || '').trim()) return res.status(400).json({ error: 'School name cannot be empty' });
+    // Promotion, fee and leave sessions, reports and session lists all read the year in this form.
+    if ('academic_year' in req.body) {
+      const m = String(req.body.academic_year || '').trim().match(/^(\d{4})-(\d{2}|\d{4})$/);
+      const next = m && (m[2].length === 2 ? (Number(m[1]) + 1) % 100 : Number(m[1]) + 1);
+      if (!m || Number(m[2]) !== next) return res.status(400).json({ error: 'Academic session should look like 2026-27 or 2026-2027' });
+      vals[fields.filter(f => f in req.body).indexOf('academic_year')] = req.body.academic_year.trim();
+    }
     db.prepare(`UPDATE school_settings SET ${sets.join(', ')} WHERE id = 1`).run(...vals);
     res.json({ ok: true });
   },

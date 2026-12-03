@@ -5,6 +5,16 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const db = require('../config/db');
 
+// An official email is a staff member's username, so no two staff may share one (whatever the capitals). Only a new
+// or changed email is checked: records that already share one can still be edited, and get no new login.
+for (const ev of ['INSERT', 'UPDATE OF official_email']) {
+  db.exec(`CREATE TRIGGER IF NOT EXISTS teachers_official_email_unique_${ev.startsWith('I') ? 'ins' : 'upd'} BEFORE ${ev} ON teachers
+    WHEN NULLIF(trim(NEW.official_email), '') IS NOT NULL
+      ${ev.startsWith('U') ? "AND lower(trim(NEW.official_email)) IS NOT lower(trim(OLD.official_email))" : ''}
+      AND EXISTS (SELECT 1 FROM teachers WHERE lower(trim(official_email)) = lower(trim(NEW.official_email)) AND id IS NOT NEW.id)
+    BEGIN SELECT RAISE(ABORT, 'OFFICIAL_EMAIL_TAKEN'); END`);
+}
+
 const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
 const usernameFor = (email) => String(email || '').trim().toLowerCase();
 // Teaching posts (or anyone with a subject) start with the Teacher role, everyone else as Non-Teaching Staff;

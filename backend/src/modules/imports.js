@@ -597,7 +597,7 @@ function commit(req, res) {
         results.push(v);
       } catch (e) {
         out.failed++;
-        const msg = /LICENCE_STUDENT_CAP/.test(e.message) ? 'Student limit of your plan reached' : /UNIQUE/.test(e.message) ? 'Already exists (duplicate)' : /FOREIGN KEY/.test(e.message) ? 'Refers to a record that does not exist' : 'Could not be saved';
+        const msg = /LICENCE_STUDENT_CAP/.test(e.message) ? 'Student limit of your plan reached' : /OFFICIAL_EMAIL_TAKEN/.test(e.message) ? 'Another staff member already has this official email' : /UNIQUE/.test(e.message) ? 'Already exists (duplicate)' : /FOREIGN KEY/.test(e.message) ? 'Refers to a record that does not exist' : 'Could not be saved';
         results.push({ ...v, action: 'error', errors: [msg] });
       }
     }

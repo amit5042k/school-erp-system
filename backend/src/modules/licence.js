@@ -151,7 +151,8 @@ async function fetchByEmail() {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       // The server answered: no licence for this email, or another web address. Not an outage, so no grace period.
-      const err = Object.assign(new Error(body.error || `licence server replied ${res.status}`), { definite: res.status >= 400 && res.status < 500 });
+      // 429 or 5xx is a passing problem on the licence server's side: the 7-day grace period covers it.
+      const err = Object.assign(new Error(body.error || `licence server replied ${res.status}`), { definite: res.status >= 400 && res.status < 500 && res.status !== 429 });
       throw err;
     }
     // The first licence brings the server's public key; after that it must not change.

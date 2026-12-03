@@ -248,6 +248,16 @@ curl -s -X POST $B/academic/promote/undo -H "$HA" -H "$C" -d '{}' >/dev/null
 check "undo restores the old roll numbers" "$(curl -s $B/students/$RA -H "$HA" | j 'x.roll_no')/$(curl -s $B/students/$RB -H "$HA" | j 'x.roll_no')" "1/7"
 echo "--- sign-in with a username that doesn't exist"
 for R in teacher admin student parent; do check "unknown user as $R: invalid credentials, not a server error" "$(code -X POST $B/auth/login -H "$C" -d "{\"username\":\"no_such_user\",\"password\":\"whatever1\",\"role\":\"$R\"}")" 401; done
+echo "--- school settings"
+check "academic session in another form refused" "$(code -X PUT $B/settings -H "$HA" -H "$C" -d '{"academic_year":"2026/27"}')" 400
+check "session whose years don't follow refused" "$(code -X PUT $B/settings -H "$HA" -H "$C" -d '{"academic_year":"2026-29"}')" 400
+check "blank school name refused" "$(code -X PUT $B/settings -H "$HA" -H "$C" -d '{"school_name":"  "}')" 400
+echo "--- official emails are unique across staff"
+curl -s -X POST $B/hr/employees -H "$HA" -H "$C" -d '{"employee_no":"UQ1","full_name":"Uq One","official_email":"uq1@test.example"}' >/dev/null
+UQ2=$(curl -s -X POST $B/hr/employees -H "$HA" -H "$C" -d '{"employee_no":"UQ2","full_name":"Uq Two","official_email":"uq2@test.example"}' | j 'x.id')
+check "new staff with a taken official email refused" "$(code -X POST $B/hr/employees -H "$HA" -H "$C" -d '{"employee_no":"UQ3","full_name":"Uq 3","official_email":"UQ1@Test.Example"}')" 409
+check "changing to a taken official email refused" "$(code -X PUT $B/hr/employees/$UQ2 -H "$HA" -H "$C" -d '{"official_email":"uq1@test.example"}')" 409
+check "same on the Teachers screen" "$(code -X POST $B/teachers -H "$HA" -H "$C" -d '{"employee_no":"UQ4","full_name":"Uq 4","official_email":"uq1@test.example"}')" 409
 echo "--- staff logins"
 check "staff with a subject start as Teacher" "$(curl -s -X POST $B/teachers -H "$HA" -H "$C" -d '{"employee_no":"SUBJ1","full_name":"Subject Teacher","subject":"Maths","official_email":"subj1@test.example"}' | j 'x.login.created.role_key')" teacher
 check "staff without a subject start as Staff" "$(curl -s -X POST $B/teachers -H "$HA" -H "$C" -d '{"employee_no":"SUBJ2","full_name":"Office Clerk","subject":"-","official_email":"subj2@test.example"}' | j 'x.login.created.role_key')" staff
