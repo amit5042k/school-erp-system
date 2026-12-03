@@ -1,4 +1,5 @@
-// Bulk import from Excel (.xlsx) or CSV: students, staff, opening fee balances, parent logins, student logins.
+// Bulk import from Excel (.xlsx) or CSV: students, staff, opening fee balances, parent logins, student logins, and
+// history from an old ERP: past fee payments (receipts) and past exam marks.
 // Flow: download template → upload → preview (each row OK / will update / skip / error) → commit in one
 // transaction → download the failed rows with reasons. Every commit is kept in the import history.
 const crypto = require('crypto');
@@ -36,7 +37,7 @@ db.exec(`
   );
 `);
 
-const MAX_ROWS = 5000;
+const MAX_ROWS = 20000;
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 const STAFF_CATEGORY_HINT = 'Teaching / Non-Teaching / …';
 
@@ -67,6 +68,7 @@ const TYPES = {
       col('blood_group', 'Blood Group', { kind: 'blood', example: 'B+' }),
       col('house', 'House', { example: 'Red' }),
       col('aadhaar_no', 'Aadhaar No', { kind: 'aadhaar', example: '123412341234', aliases: ['aadhaar', 'aadhar', 'aadhar no', 'uid'] }),
+      col('status', 'Status', { kind: 'status', example: 'Active', aliases: ['student status', 'current status'] }),
     ],
   },
   staff: {
@@ -116,6 +118,39 @@ const TYPES = {
       col('email', 'Email', { kind: 'email', example: '' }),
       col('username', 'Username', { kind: 'username', example: '9811100001', aliases: ['login', 'user name', 'login id'] }),
       col('password', 'Password', { kind: 'password', example: '', aliases: ['initial password'] }),
+    ],
+  },
+  'fee-payments': {
+    title: 'Fee Payments (history)',
+    description: 'Fees already paid in the old ERP, one row per receipt line (a receipt with several heads has several rows). They appear in each student\'s fee ledger, receipts and collection reports under their old receipt number (OLD-…). Bring dues that are still unpaid with Opening Fee Balances.',
+    columns: [
+      col('admission_no', 'Admission No', { required: true, example: 'ADM2024015', aliases: ['adm no', 'admission number', 'admno', 'sr no'] }),
+      col('receipt_no', 'Receipt No', { required: true, example: '10452', aliases: ['receipt', 'receipt number', 'rcpt no', 'voucher no', 'bill no', 'challan no'] }),
+      col('date', 'Payment Date', { required: true, kind: 'date', example: '15/04/2024', aliases: ['date', 'receipt date', 'paid on', 'payment date', 'collection date'] }),
+      col('amount', 'Amount Paid', { required: true, kind: 'money', example: '3500', aliases: ['amount', 'paid', 'paid amount', 'amount paid', 'received', 'net amount', 'fee paid'] }),
+      col('fine', 'Fine', { kind: 'money', example: '0', aliases: ['late fee', 'late fine', 'fine amount', 'penalty'] }),
+      col('head', 'Fee Head', { example: 'Tuition Fee', aliases: ['fee head', 'head', 'particulars', 'fee type', 'fee name', 'description'] }),
+      col('term', 'Installment / Month', { example: 'Apr-Jun', aliases: ['installment', 'instalment', 'month', 'months', 'term', 'period', 'quarter'] }),
+      col('session', 'Session', { example: '2024-25', aliases: ['academic year', 'year'] }),
+      col('mode', 'Payment Mode', { kind: 'paymode', example: 'Cash', aliases: ['mode', 'pay mode', 'payment type', 'paid by'] }),
+      col('cheque_no', 'Cheque / Ref No', { example: '', aliases: ['cheque no', 'cheque number', 'dd no', 'transaction id', 'ref no', 'reference no', 'utr'] }),
+      col('bank', 'Bank', { example: '', aliases: ['bank name', 'cheque bank'] }),
+      col('remarks', 'Remarks', { example: '', aliases: ['remark', 'note', 'narration'] }),
+    ],
+  },
+  marks: {
+    title: 'Exam Marks (history)',
+    description: 'Marks from the old ERP, one row per student per subject per exam. Exams are created as needed (e.g. "Half Yearly 2023-24"); old report cards then work, in the class the student was in at the time. AB = absent.',
+    columns: [
+      col('admission_no', 'Admission No', { required: true, example: 'ADM2024015', aliases: ['adm no', 'admission number', 'admno', 'sr no'] }),
+      col('exam', 'Exam', { required: true, example: 'Half Yearly', aliases: ['exam name', 'examination', 'test', 'term exam', 'assessment'] }),
+      col('session', 'Session', { example: '2023-24', aliases: ['academic year', 'year'] }),
+      col('subject', 'Subject', { required: true, example: 'Mathematics', aliases: ['subject name', 'paper'] }),
+      col('marks', 'Marks Obtained', { required: true, kind: 'marks', example: '78', aliases: ['marks', 'obtained', 'marks obtained', 'score', 'obt marks', 'obtained marks'] }),
+      col('max_marks', 'Maximum Marks', { kind: 'money', example: '100', aliases: ['max marks', 'max', 'out of', 'total marks', 'full marks', 'maximum'] }),
+      col('grade', 'Grade', { example: 'B1', aliases: ['grade obtained'] }),
+      col('class', 'Class', { kind: 'class', example: 'Class 7', aliases: ['class name', 'standard', 'std', 'grade class'] }),
+      col('section', 'Section', { kind: 'section', example: 'A', aliases: ['sec', 'division'] }),
     ],
   },
   'student-logins': {
@@ -298,6 +333,25 @@ function convert(c, raw) {
       return /^[A-Z]{5}\d{4}[A-Z]$/i.test(s) ? { value: s.toUpperCase() } : { error: `PAN "${s}" should look like ABCDE1234F` };
     case 'username':
       return /^[A-Za-z0-9._@-]{3,64}$/.test(s) ? { value: s } : { error: 'Username must be 3–64 letters, digits or . _ @ -' };
+    case 'status': {
+      const k = s.toLowerCase().replace(/[^a-z]/g, '');
+      const v = ({ active: 'active', studying: 'active', current: 'active', continuing: 'active', regular: 'active', left: 'left', withdrawn: 'left',
+        discontinued: 'left', tc: 'left', tcissued: 'left', transferred: 'left', passedout: 'passed_out', passout: 'passed_out', alumni: 'passed_out',
+        passed: 'passed_out', inactive: 'inactive' })[k];
+      return v ? { value: v } : { error: `Status "${s}" should be Active, Left, Passed Out or Inactive` };
+    }
+    case 'paymode': {
+      const k = s.toLowerCase().replace(/[^a-z]/g, '');
+      if (/cash/.test(k)) return { value: 'cash' };
+      if (/cheque|check|chq|dd|draft/.test(k)) return { value: 'cheque' };
+      if (/card|pos|debit|credit/.test(k)) return { value: 'card' };
+      return { value: 'online' };   // UPI, NEFT, RTGS, net banking, online, bank transfer…
+    }
+    case 'marks': {
+      if (/^(ab|abs|absent|a)$/i.test(s)) return { value: 'AB' };
+      const n = Number(s);
+      return Number.isFinite(n) && n >= 0 ? { value: n } : { error: `Marks "${s}" must be a number, or AB for absent` };
+    }
     case 'password':
       return s.length >= 6 ? { value: s } : { error: 'Password must be at least 6 characters' };
     default:
@@ -328,6 +382,12 @@ function classLookup() {
 const studentByAdm = db.prepare('SELECT id, full_name, class_id FROM students WHERE lower(admission_no) = lower(?)');
 const teacherByEmp = db.prepare('SELECT id FROM teachers WHERE lower(employee_no) = lower(?)');
 const userByName = db.prepare('SELECT id, role, linked_id FROM users WHERE lower(username) = lower(?)');
+
+// The academic session a date falls in (April–March), written the way this school writes its sessions.
+function sessionOf(date) {
+  const y = Number(date.slice(0, 4)), start = Number(date.slice(5, 7)) >= 4 ? y : y - 1;
+  return /^\d{4}-\d{4}$/.test(currentSession()) ? `${start}-${start + 1}` : `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+}
 
 /* ---------- Row validation ---------- */
 // Returns { action: 'create'|'update'|'skip'|'error', errors, data, key, note }
@@ -411,6 +471,49 @@ const VALIDATORS = {
     ctx.newUsers.set(d.username.toLowerCase(), ctx.row);
     return { action: 'create', data: d, note: sibling ? `Same login as row ${sibling} (another child)` : `Child: ${st.full_name}` };
   },
+  'fee-payments'(d, ctx, mode) {
+    const st = studentByAdm.get(d.admission_no);
+    if (!st) return { action: 'error', errors: [`No student with Admission No ${d.admission_no} (import students first, including those who left)`], data: d };
+    d.student_id = st.id;
+    if (d.date > today()) return { action: 'error', errors: ['Payment date cannot be in the future'], data: d };
+    if (!(d.amount > 0) && !(d.fine > 0)) return { action: 'skip', data: d, note: 'Nothing paid on this line' };
+    d.session = d.session || sessionOf(d.date);
+    d.receipt = `OLD-${String(d.receipt_no).replace(/^OLD-/i, '').trim()}`.slice(0, 60);
+    d.head = d.head || 'Fee';
+    d.term = d.term || d.head;
+    const key = `${d.receipt.toLowerCase()}|${st.id}|${d.head.toLowerCase()}|${d.term.toLowerCase()}`;
+    if (ctx.seen.has(key)) return { action: 'error', errors: [`Same receipt, student and fee head as row ${ctx.seen.get(key)}`], data: d };
+    ctx.seen.set(key, ctx.row);
+    const other = db.prepare('SELECT DISTINCT student_id FROM fee_payments WHERE receipt_no = ? AND student_id != ?').get(d.receipt, st.id);
+    if (other) return { action: 'error', errors: [`Receipt ${d.receipt_no} already belongs to another student`], data: d };
+    const ex = db.prepare(`SELECT p.id, p.fee_id FROM fee_payments p JOIN fees f ON f.id = p.fee_id
+      WHERE p.receipt_no = ? AND p.student_id = ? AND lower(COALESCE(f.head, '')) = lower(?) AND lower(f.term) = lower(?)`).get(d.receipt, st.id, d.head, d.term);
+    if (ex) return { action: existing(mode), data: d, id: ex.id, fee_id: ex.fee_id, note: `${st.full_name}: receipt already imported` };
+    return { action: 'create', data: d, note: `${st.full_name}, ${d.session}` };
+  },
+  marks(d, ctx, mode) {
+    const st = studentByAdm.get(d.admission_no);
+    if (!st) return { action: 'error', errors: [`No student with Admission No ${d.admission_no} (import students first, including those who left)`], data: d };
+    d.student_id = st.id;
+    if (d.class) {
+      const c = ctx.classes.find(d.class, d.section);
+      if (c.error) return { action: 'error', errors: [c.error], data: d };
+      d.class_id = c.id;
+    } else d.class_id = st.class_id;
+    if (!d.class_id) return { action: 'error', errors: ['Give the Class the student was in for this exam'], data: d };
+    d.max_marks = d.max_marks == null ? 100 : d.max_marks;
+    if (!(d.max_marks > 0)) return { action: 'error', errors: ['Maximum marks must be more than 0'], data: d };
+    if (d.marks !== 'AB' && d.marks > d.max_marks) return { action: 'error', errors: [`Marks ${d.marks} are more than the maximum ${d.max_marks}`], data: d };
+    // Old exams are kept apart per session: "Half Yearly" of 2023-24 is not this year's Half Yearly.
+    d.exam_name = d.session && !String(d.exam).includes(d.session) ? `${d.exam} ${d.session}` : String(d.exam);
+    const key = `${st.id}|${d.exam_name.toLowerCase()}|${d.subject.toLowerCase()}`;
+    if (ctx.seen.has(key)) return { action: 'error', errors: [`Same student, exam and subject as row ${ctx.seen.get(key)}`], data: d };
+    ctx.seen.set(key, ctx.row);
+    const exam = db.prepare('SELECT id FROM exams WHERE lower(name) = lower(?)').get(d.exam_name);
+    const ex = exam && db.prepare('SELECT id FROM marks WHERE exam_id = ? AND student_id = ? AND lower(subject) = lower(?)').get(exam.id, st.id, d.subject);
+    if (ex) return { action: existing(mode), data: d, id: ex.id, note: `${st.full_name}: already has marks` };
+    return { action: 'create', data: d, note: `${st.full_name}, ${d.exam_name}${exam ? '' : ' (new exam)'}` };
+  },
   'student-logins'(d, ctx, mode) {
     const st = studentByAdm.get(d.admission_no);
     if (!st) return { action: 'error', errors: [`No student with Admission No ${d.admission_no}`], data: d };
@@ -432,7 +535,7 @@ const VALIDATORS = {
 /* ---------- Applying rows ---------- */
 const tempPassword = () => crypto.randomBytes(6).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).padEnd(8, '7');
 const STUDENT_COLS = ['admission_no', 'full_name', 'gender', 'dob', 'class_id', 'roll_no', 'father_name', 'mother_name', 'contact', 'email',
-  'address', 'admission_date', 'session', 'category', 'religion', 'blood_group', 'house', 'aadhaar_no'];
+  'address', 'admission_date', 'session', 'category', 'religion', 'blood_group', 'house', 'aadhaar_no', 'status'];
 const STAFF_COLS = ['employee_no', 'full_name', 'designation', 'department', 'staff_category', 'gender', 'dob', 'joining_date', 'phone', 'email', 'official_email',
   'qualification', 'subject', 'address', 'bank_name', 'bank_account', 'ifsc', 'pan_no', 'uan_no', 'esi_no', 'blood_group', 'aadhaar_no', 'biometric_id'];
 
@@ -492,6 +595,38 @@ const APPLY = {
     }
     linkChild(u.id, d.student_id);
   },
+  // A past payment becomes a fee that was charged and paid in full on that date, with its old receipt number.
+  'fee-payments'(v) {
+    const d = v.data;
+    const paidOn = new Date(`${d.date}T12:00:00+05:30`).toISOString();
+    const fine = d.fine || 0, amount = d.amount || 0;
+    const chq = d.mode === 'cheque';
+    if (v.action === 'update') {
+      db.prepare('UPDATE fee_payments SET amount = ?, fine = ?, paid_on = ?, mode = ?, cheque_no = ?, cheque_bank = ?, remarks = ? WHERE id = ?')
+        .run(amount, fine, paidOn, d.mode || 'cash', chq ? d.cheque_no || null : null, chq ? d.bank || null : null, d.remarks || 'Imported from the old ERP', v.id);
+      db.prepare("UPDATE fees SET amount = ?, gross_amount = ?, paid = ?, status = 'paid', paid_on = ?, session = ? WHERE id = ?").run(amount, amount, amount, paidOn, d.session, v.fee_id);
+      return;
+    }
+    const feeId = db.prepare(`INSERT INTO fees (student_id, term, amount, gross_amount, paid, status, paid_on, receipt_no, due_date, head, session, kind, created_at)
+      VALUES (?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?, ?, 'demand', ?)`).run(d.student_id, d.term.slice(0, 200), amount, amount, amount, paidOn, d.receipt, d.date, d.head.slice(0, 100), d.session, new Date().toISOString()).lastInsertRowid;
+    db.prepare(`INSERT INTO fee_payments (fee_id, student_id, amount, fine, receipt_no, paid_on, received_by, mode, cheque_no, cheque_bank, cheque_date, cheque_status, remarks)
+      VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`).run(feeId, d.student_id, amount, fine, d.receipt, paidOn, d.mode || 'cash',
+      chq ? d.cheque_no || null : null, chq ? d.bank || null : null, chq ? d.date : null, chq ? 'cleared' : null,
+      d.remarks || (d.mode !== 'cheque' && d.cheque_no ? `Ref ${d.cheque_no}` : 'Imported from the old ERP'));
+  },
+  marks(v, mapped, out, ctx) {
+    const d = v.data;
+    let exam = db.prepare('SELECT id FROM exams WHERE lower(name) = lower(?)').get(d.exam_name);
+    if (!exam) exam = { id: db.prepare('INSERT INTO exams (name, term) VALUES (?, ?)').run(d.exam_name.slice(0, 100), d.session || null).lastInsertRowid };
+    const ab = d.marks === 'AB';
+    db.prepare(`INSERT INTO marks (exam_id, student_id, subject, marks_obtained, max_marks, grade, class_id) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(exam_id, student_id, subject) DO UPDATE SET marks_obtained = excluded.marks_obtained, max_marks = excluded.max_marks,
+        grade = excluded.grade, class_id = excluded.class_id`)
+      .run(exam.id, d.student_id, d.subject.slice(0, 100), ab ? 0 : d.marks, d.max_marks, ab ? 'AB' : (d.grade || null), d.class_id);
+    // Old results were already given out: students and parents can see them, as before.
+    db.prepare(`INSERT INTO exam_publish (exam_id, class_id, marks_published, result_published) VALUES (?, ?, 1, 1)
+      ON CONFLICT(exam_id, class_id) DO NOTHING`).run(exam.id, d.class_id);
+  },
   'student-logins'(v, mapped, out) {
     const d = v.data;
     const st = db.prepare('SELECT full_name, email, contact FROM students WHERE id = ?').get(d.student_id);
@@ -526,7 +661,7 @@ const publicRow = (type, r) => ({
 });
 const countOf = (rows) => rows.reduce((a, r) => { a[r.action] = (a[r.action] || 0) + 1; return a; }, { create: 0, update: 0, skip: 0, error: 0 });
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('file');
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } }).single('file');
 
 function typeOr404(req, res) {
   const t = TYPES[req.params.type];
@@ -538,7 +673,7 @@ async function preview(req, res, next) {
   if (!typeOr404(req, res)) return;
   upload(req, res, async (err) => {
     try {
-      if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'File is larger than 5 MB' : err.message });
+      if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'File is larger than 15 MB' : err.message });
       if (!req.file) return res.status(400).json({ error: 'Choose a file to upload (field name "file")' });
       const type = req.params.type;
       const mode = req.body.mode === 'update' ? 'update' : 'skip';

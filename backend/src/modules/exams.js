@@ -785,7 +785,12 @@ const h = {
       const optional = new Set(db.prepare('SELECT subject FROM exam_student_subjects WHERE student_id = ? AND session = ?').all(id, session).map(r => r.subject));
       let subjects = subjectsConf.length
         ? subjectsConf.filter(c => !c.is_optional || optional.has(c.subject) || mine.some(m => m.subject === c.subject))
-        : [...new Set(mine.map(m => m.subject))].map(sub => ({ subject: sub, max_marks: null, pass_marks: null }));
+        : [];
+      // Subjects with marks that the class's current list doesn't have (e.g. an old exam, or results brought from the
+      // previous ERP) still appear on the card.
+      for (const sub of new Set(mine.map(m => m.subject))) {
+        if (!subjects.some(c => c.subject.toLowerCase() === sub.toLowerCase())) subjects = [...subjects, { subject: sub, max_marks: null, pass_marks: null }];
+      }
       let got = 0, max = 0, failed = [];
       const rows = subjects.map(c => {
         const perExam = {};

@@ -25,6 +25,7 @@ run() {
 export B="localhost:$PORT/api" API="http://localhost:$PORT/api"
 run "Regression (access control, validation, data integrity)" bash test/regression.sh
 run "Every report for every role" node test/reports.js
+run "History from another ERP (students who left, past receipts, past marks)" bash test/history-import.sh
 run "Licensing (licence server and a school install)" env ISSUER_PORT=$((PORT + 1)) CLIENT_PORT=$((PORT + 2)) bash test/licence.sh
 run "Backup first, then update" env UPDATE_TEST_PORT=$((PORT + 3)) bash test/update-backup.sh
 run "Multi-school server manager" bash test/host-manager.sh
