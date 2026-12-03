@@ -65,6 +65,7 @@ export const DICT: Record<string, Entry> = {
   'Session': { hi: 'सत्र', pa: 'ਸੈਸ਼ਨ' },
   'Change Password': { hi: 'पासवर्ड बदलें', pa: 'ਪਾਸਵਰਡ ਬਦਲੋ' },
   'Logout': { hi: 'लॉग आउट', pa: 'ਲੌਗ ਆਉਟ' },
+  'Version': { hi: 'संस्करण', pa: 'ਵਰਜਨ' },
   'Language': { hi: 'भाषा', pa: 'ਭਾਸ਼ਾ' },
   'Nothing new.': { hi: 'कुछ नया नहीं।', pa: 'ਕੁਝ ਨਵਾਂ ਨਹੀਂ।' },
   'Leave Requests': { hi: 'अवकाश अनुरोध', pa: 'ਛੁੱਟੀ ਬੇਨਤੀਆਂ' },

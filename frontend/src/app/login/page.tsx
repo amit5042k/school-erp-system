@@ -201,7 +201,7 @@ export default function LoginPage() {
       {/* Footer */}
       <footer className="bg-white/95 border-t border-gray-200">
         <div className="max-w-6xl mx-auto px-4 py-3 text-xs text-gray-600 flex flex-col sm:flex-row justify-between gap-1">
-          <div>© {new Date().getFullYear()} School ERP. All rights reserved.</div>
+          <div>© {new Date().getFullYear()} School ERP. All rights reserved. <span className="text-gray-400">· {t('Version')} {process.env.NEXT_PUBLIC_APP_VERSION}</span></div>
           <div>School Management System</div>
         </div>
       </footer>

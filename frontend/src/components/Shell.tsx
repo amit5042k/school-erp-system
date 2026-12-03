@@ -326,7 +326,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
         <footer className="bg-white border-t">
           <div className="px-4 py-3 text-xs text-gray-500 flex justify-between">
-            <div>© {new Date().getFullYear()} School ERP</div>
+            <div>© {new Date().getFullYear()} School ERP <span className="text-gray-400">· {t('Version')} {process.env.NEXT_PUBLIC_APP_VERSION}</span></div>
             <div>{t('School Management System')}</div>
           </div>
         </footer>
