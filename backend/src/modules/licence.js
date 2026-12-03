@@ -53,6 +53,12 @@ db.exec(`
 `);
 db.prepare('INSERT OR IGNORE INTO licence_install (id, install_id, first_start) VALUES (1, ?, ?)').run(crypto.randomUUID(), today());
 const install = () => db.prepare('SELECT * FROM licence_install WHERE id = 1').get();
+// Schools hosted by the provider come with their registered email and address already set (LICENSE_EMAIL,
+// PUBLIC_URL), so they are licensed from the first start without anyone typing the email.
+if (MODE === 'email' && process.env.LICENSE_EMAIL && !install().email) {
+  db.prepare('UPDATE licence_install SET email = ?, domain = ? WHERE id = 1').run(String(process.env.LICENSE_EMAIL).trim().toLowerCase(),
+    String(process.env.PUBLIC_URL || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '').replace(/^www\./, '') || null);
+}
 if (MODE === 'email' && !publicKey && install().public_key) publicKey = install().public_key;
 
 // Student cap enforced in the database too, so no code path can go past it.

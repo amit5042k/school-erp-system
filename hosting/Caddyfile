@@ -1,0 +1,7 @@
+# /etc/caddy/Caddyfile for a School ERP server. Each school's addresses come from erp-host.
+{
+	# Certificates are issued automatically; this email gets expiry warnings from Let's Encrypt.
+	email {$ERP_ADMIN_EMAIL}
+}
+
+import /srv/erp/Caddyfile.schools

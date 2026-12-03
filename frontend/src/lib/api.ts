@@ -2,24 +2,28 @@ import { canDo, canDoInArea, effectiveRoleFor } from './permissions';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:5000/api';
 
+// "Remember me" keeps the sign-in in localStorage (until Logout); without it the sign-in lives in sessionStorage and
+// ends when the browser is closed, which suits a shared office computer.
+const store = (): Storage => (sessionStorage.getItem('erp_token') ? sessionStorage : localStorage);
+
 export function getToken(): string | null {
   if (typeof window === 'undefined') return null;
-  return localStorage.getItem('erp_token');
+  return sessionStorage.getItem('erp_token') || localStorage.getItem('erp_token');
 }
 
-export function setToken(token: string) {
-  localStorage.setItem('erp_token', token);
+export function setToken(token: string, remember = true) {
+  clearSession();
+  (remember ? localStorage : sessionStorage).setItem('erp_token', token);
 }
 
 export function clearSession() {
-  localStorage.removeItem('erp_token');
-  localStorage.removeItem('erp_user');
+  for (const s of [localStorage, sessionStorage]) { s.removeItem('erp_token'); s.removeItem('erp_user'); }
 }
 
 /** The signed-in user exactly as stored (role = base role). Use for menus and account info. */
 export function getStoredUser<T = any>(): T | null {
   if (typeof window === 'undefined') return null;
-  const raw = localStorage.getItem('erp_user');
+  const raw = sessionStorage.getItem('erp_user') || localStorage.getItem('erp_user');
   if (!raw) return null;
   try { return JSON.parse(raw); } catch { return null; }
 }
@@ -35,7 +39,7 @@ export function getUser<T = any>(): T | null {
 }
 
 export function setUser(user: any) {
-  localStorage.setItem('erp_user', JSON.stringify(user));
+  store().setItem('erp_user', JSON.stringify(user));
 }
 
 export async function api<T = any>(path: string, options: RequestInit = {}): Promise<T> {

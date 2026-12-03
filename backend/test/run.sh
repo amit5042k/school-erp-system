@@ -27,6 +27,7 @@ run "Regression (access control, validation, data integrity)" bash test/regressi
 run "Every report for every role" node test/reports.js
 run "Licensing (licence server and a school install)" env ISSUER_PORT=$((PORT + 1)) CLIENT_PORT=$((PORT + 2)) bash test/licence.sh
 run "Backup first, then update" env UPDATE_TEST_PORT=$((PORT + 3)) bash test/update-backup.sh
+run "Multi-school server manager" bash test/host-manager.sh
 # Last: it ends by deleting the demo staff logins the other suites sign in with.
 run "Staff roles and permissions" bash test/roles.sh
 

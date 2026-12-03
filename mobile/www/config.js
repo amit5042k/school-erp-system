@@ -1,1 +1,1 @@
-window.ERP_URL = "https://nextgenos.in";
+window.ERP_URL = "https://nextgenos.in/app";

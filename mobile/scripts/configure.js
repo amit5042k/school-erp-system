@@ -35,7 +35,9 @@ const capConfig = {
   server: {
     url: erpUrl,
     cleartext: erpUrl.startsWith('http://'),
-    allowNavigation: [host(erpUrl), host(apiUrl)].filter(Boolean),
+    // The app opens the school picker (erpUrl) and then the chosen school's own address, which can be any
+    // <code>.<domain> or a school's own domain, so every https address may be shown in the app.
+    allowNavigation: [...new Set([host(erpUrl), host(apiUrl), '*'].filter(Boolean))],
     errorPath: 'offline.html',
   },
   // Each app tells the website it's the app, and whether it can register for push: Android needs Firebase's

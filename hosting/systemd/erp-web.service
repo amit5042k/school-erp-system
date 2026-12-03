@@ -1,0 +1,15 @@
+# The shared School ERP website (all schools); their API processes are erp-school@<code>.
+[Unit]
+Description=School ERP website (shared by all schools)
+After=network.target
+
+[Service]
+User=erp
+WorkingDirectory=/srv/erp/app/frontend
+Environment=NODE_ENV=production PORT=3000 HOSTNAME=127.0.0.1
+ExecStart=/usr/bin/node /srv/erp/app/node_modules/next/dist/bin/next start -p 3000 -H 127.0.0.1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

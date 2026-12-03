@@ -11,13 +11,17 @@ logins as the website) and adds:
 
 Every feature added to the website appears in the apps automatically; no app update is needed.
 
+One app serves every school: it starts on your site's school picker (`erpUrl`, e.g. `https://nextgenos.in/app`),
+where users enter their school code once (or their school's address); after that it opens that school directly, and
+"Change school" on the sign-in screen switches.
+
 ## 1. Point the app at your school
 
 Edit `app.config.json` (or set the GitHub variables `ERP_URL` / `API_URL`):
 
 | Key | Example | Notes |
 | --- | --- | --- |
-| `erpUrl` | `https://nextgenos.in` | The website address. Must be https. |
+| `erpUrl` | `https://nextgenos.in/app` | Where the app starts: the school picker on your site. Must be https. |
 | `apiUrl` | `https://nextgenos.in` | The server address; the same as `erpUrl` when the site runs as one app. |
 | `appId` | `in.yourschool.erp` | Store id (Android package / iOS bundle id). **Can't change after the first upload.** |
 | `appName` | `DPS ERP` | Name under the icon. |

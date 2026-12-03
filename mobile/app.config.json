@@ -1,7 +1,7 @@
 {
   "appId": "in.schoolerp.app",
   "appName": "School ERP",
-  "erpUrl": "https://nextgenos.in",
+  "erpUrl": "https://nextgenos.in/app",
   "apiUrl": "https://nextgenos.in",
   "themeColor": "#133b7a",
   "versionName": "1.0.0",

@@ -187,6 +187,12 @@ Deploying a new version, or adding and removing features, changes the code only:
 - Sign-in is rate-limited on failed attempts (10 per account and 100 per network per 15 minutes).
 - Put the backend behind HTTPS; `helmet` and rate limiting are already wired.
 
+## Hosting many schools on one server
+
+To run every school you sell to on one VPS, each with its own database, backups, licence and address
+(`https://<code>.nextgenos.in` or the school's own domain), see **[hosting/README.md](hosting/README.md)**: a one-time
+setup script, and the `erp-host` command to add schools, attach domains, back up and update them all.
+
 ## Licensing (selling the ERP to schools)
 
 Every school install needs a licence from you, tied to the school's **registered email**.

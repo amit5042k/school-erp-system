@@ -1,0 +1,22 @@
+# One school's API, database and files: /srv/erp/schools/%i (settings in school.env, managed by erp-host).
+[Unit]
+Description=School ERP API for %i
+After=network.target
+
+[Service]
+User=erp
+WorkingDirectory=/srv/erp/app/backend
+EnvironmentFile=/srv/erp/schools/%i/school.env
+ExecStart=/usr/bin/node src/server.js
+Restart=on-failure
+RestartSec=5
+# A failed pre-update backup stops the school on purpose; don't hammer it.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+MemoryMax=400M
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/srv/erp/schools/%i
+
+[Install]
+WantedBy=multi-user.target

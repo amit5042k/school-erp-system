@@ -5,16 +5,28 @@ import { useRouter } from 'next/navigation';
 import { api, setToken, setUser } from '@/lib/api';
 import { LANGS, getLang, setLang, t } from '@/lib/i18n';
 
+function pickerUrl() {
+  try { const p = localStorage.getItem('erp_picker'); if (p) return p; } catch { /* storage blocked */ }
+  return process.env.NEXT_PUBLIC_SCHOOL_PICKER_URL || 'https://nextgenos.in/app';
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('admin');
+  const [remember, setRemember] = useState(true);
+  const [forgot, setForgot] = useState(false);
+  const [inApp, setInApp] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('expired')) setError(t('Your session has expired. Please sign in again.'));
+    setInApp(navigator.userAgent.includes('SchoolERP-App'));
+    // Opened from the app's school picker: remember it for the "Change school" link.
+    const picker = new URLSearchParams(window.location.search).get('picker');
+    try { if (picker && /^https:\/\/[^/]+\/app$/.test(picker)) localStorage.setItem('erp_picker', picker); } catch { /* storage blocked */ }
     // Students and parents usually sign in on their own phone: keep the "Login As" they used last time.
     try { const last = localStorage.getItem('erp_login_as'); if (last && ['admin', 'teacher', 'student', 'parent'].includes(last)) setRole(last); } catch { /* storage blocked */ }
   }, []);
@@ -28,7 +40,7 @@ export default function LoginPage() {
         method: 'POST',
         body: JSON.stringify({ username, password, role }),
       });
-      setToken(res.token);
+      setToken(res.token, remember);
       setUser(res.user);
       try { localStorage.setItem('erp_login_as', role); } catch { /* storage blocked */ }
       // Phones and the installed app open on the phone-first Home screen; computers get the full dashboard.
@@ -141,16 +153,27 @@ export default function LoginPage() {
 
               <div className="flex items-center justify-between text-sm">
                 <label className="inline-flex items-center gap-2">
-                  <input type="checkbox" className="rounded border-gray-300" />
+                  <input type="checkbox" className="rounded border-gray-300" checked={remember} onChange={e => setRemember(e.target.checked)} />
                   <span>{t('Remember me')}</span>
                 </label>
-                <a href="#" className="text-brand-600 hover:underline">{t('Forgot password?')}</a>
+                <button type="button" className="text-brand-600 hover:underline" onClick={() => setForgot(f => !f)}>{t('Forgot password?')}</button>
               </div>
+              {forgot && (
+                <div className="text-sm bg-brand-50 border border-brand-100 text-brand-800 rounded px-3 py-2">
+                  {t('Ask the school office (or your class teacher) to reset your password. You will get a temporary password and choose a new one when you sign in.')}
+                </div>
+              )}
 
               <button type="submit" className="btn btn-primary w-full" disabled={loading}>
                 {loading ? t('Signing in…') : t('Sign In')}
               </button>
             </form>
+            {inApp && (
+              <div className="text-center mt-3">
+                {/* The apps start on the school picker; this brings it back to switch to another school. */}
+                <a href={`${pickerUrl()}?change=1`} className="text-sm text-brand-600 underline">{t('Change school')}</a>
+              </div>
+            )}
 
             <div className="mt-4 flex justify-center gap-2 text-xs" aria-label="Language">
               {LANGS.map(l => (
