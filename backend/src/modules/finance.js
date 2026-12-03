@@ -14,6 +14,7 @@ registerMaster({
   description: 'Fee heads charged to students (Tuition, Admission, Transport…). Mark transport heads so transport fee reports and route fares work.',
   fields: [
     { name: 'is_transport', label: 'Transport Fee?', type: 'select', options: ['No', 'Yes'] },
+    { name: 'is_refundable', label: 'Refundable (caution money / security deposit)?', type: 'select', options: ['No', 'Yes'] },
     { name: 'description', label: 'Description' },
   ],
   seed: [
@@ -136,6 +137,14 @@ function ledgerFor(studentId) {
     entries.push({ date: d, order: 3, particulars: `Payment received — receipt ${r.receipt_no} (${r.mode}${r.cheque_no ? ` #${r.cheque_no}` : ''})`, debit: 0, credit: r.total, receipt_no: r.receipt_no });
     if (r.reversed) entries.push({ date: localDay(r.reversed_on), order: 4, debit: r.total, credit: 0, receipt_no: r.receipt_no,
       particulars: `${r.cheque_status === 'bounced' ? 'Cheque bounced' : 'Receipt cancelled'} — receipt ${r.receipt_no}${r.reverse_reason ? ` (${r.reverse_reason})` : ''}` });
+  }
+  // Caution money paid back: shown for the record; it doesn't change what the student owes.
+  for (const r of db.prepare('SELECT * FROM fin_refunds WHERE student_id = ?').all(studentId)) {
+    const amt = `₹${round2(r.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+    entries.push({ date: r.refund_date, order: 5, debit: 0, credit: 0, refund_no: r.refund_no,
+      particulars: `Caution money refunded ${amt} — refund ${r.refund_no} (${r.mode}${r.reference ? ` #${r.reference}` : ''})` });
+    if (r.cancelled_at) entries.push({ date: localDay(r.cancelled_at), order: 6, debit: 0, credit: 0, refund_no: r.refund_no,
+      particulars: `Refund ${r.refund_no} of ${amt} cancelled${r.cancel_reason ? ` (${r.cancel_reason})` : ''}` });
   }
   entries.sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.order - b.order);
   let bal = 0, debit = 0, credit = 0;

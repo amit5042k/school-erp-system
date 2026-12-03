@@ -53,5 +53,26 @@ check "exam kept apart per session" "$([ -n "$EX" ] && echo yes)" yes
 RC=$(curl -s "$B/exam/report-card?student_id=$SL&exam_id=$EX" -H "$HA")
 check "old report card for a student who left" "$(echo "$RC" | j 'x.cards[0].subjects.map(s=>s.subject+":"+(s.exams[Object.keys(s.exams)[0]]?.grade==="AB"?"AB":s.total)).sort().join(",")')" "Mathematics:78,Sanskrit:AB"
 
+echo "--- caution money refund for a student who left"
+TD=$(node -e "console.log(new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}))")
+check "deposit from the old ERP found" "$(curl -s "$B/finance/caution/$SL" -H "$HA" | j 'x.deposited+"/"+x.refundable')" "5000/5000"
+check "refund above the deposit refused" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/finance/caution/$SL/refund" -H "$HA" -H "$C" -d '{"amount":6000}')" 400
+RF=$(curl -s -X POST "$B/finance/caution/$SL/refund" -H "$HA" -H "$C" -d "{\"amount\":4000,\"refund_date\":\"$TD\",\"mode\":\"cash\",\"reason\":\"Left school\"}" | j 'x.refund_no')
+check "refund made" "$(echo "$RF" | grep -c '^RF-')" 1
+check "only the rest can be refunded" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/finance/caution/$SL/refund" -H "$HA" -H "$C" -d '{"amount":1500}')/$(curl -s "$B/finance/caution/$SL" -H "$HA" | j 'x.refundable')" "400/1000"
+check "refund in the fee ledger, balance unchanged" "$(curl -s "$B/finance/ledger/$SL" -H "$HA" | j "x.entries.some(e=>e.refund_no==='$RF')+'/'+x.totals.balance")" "true/0"
+sleep 0.5
+check "refund posted to accounts" "$(curl -s "$B/accounts/vouchers" -H "$HA" | j "(x.rows||x).some(v=>v.source_type==='fee_refund'&&v.status==='active')")" true
+check "cheque refund needs the cheque number" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/finance/caution/$SL/refund" -H "$HA" -H "$C" -d '{"amount":100,"mode":"cheque"}')" 400
+curl -s -X POST "$B/finance/refund/$RF/cancel" -H "$HA" -H "$C" -d '{"reason":"Entered by mistake"}' >/dev/null
+check "cancelled refund gives the deposit back" "$(curl -s "$B/finance/caution/$SL" -H "$HA" | j 'x.refundable')" 5000
+check "caution money report" "$(curl -s "$B/report/fee-caution-money?status=left&pending=1" -H "$HA" | j "x.rows.find(r=>r.admission_no==='HX-101').held")" 5000
+
+echo "--- transfer certificate for students who already left"
+SP=$(curl -s "$B/students" -H "$HA" | j "x.find(s=>s.admission_no==='HX-102').id")
+check "TC for a student who left" "$(curl -s -o /dev/null -w '%{http_code}' -X POST $B/stu/tc -H "$HA" -H "$C" -d "{\"student_id\":$SL,\"reason\":\"Shifted to another city\",\"leaving_date\":\"2024-03-31\",\"issue_date\":\"$TD\"}")" 201
+check "TC for a student who passed out" "$(curl -s -o /dev/null -w '%{http_code}' -X POST $B/stu/tc -H "$HA" -H "$C" -d "{\"student_id\":$SP,\"reason\":\"Passed Class 12\",\"leaving_date\":\"2025-03-31\",\"issue_date\":\"$TD\"}")" 201
+check "student marked TC issued" "$(curl -s "$B/students/$SL" -H "$HA" | j 'x.status')" tc_issued
+
 echo; echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

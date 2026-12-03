@@ -131,6 +131,8 @@ export default function FeesPage() {
             { label: 'Pending Fee Report By Installment', href: '/report/fee-pending-installment' },
             { label: 'Student Ledger Report', href: '/report/fee-student-ledger' },
             { label: 'Student Ledger', href: '/finance/ledger' },
+            { label: 'Caution Money Refund', href: '/finance/caution' },
+            { label: 'Caution Money Report', href: '/report/fee-caution-money' },
           ]},
           { title: 'Discounts & Promotion', actions: [
             { label: 'Manage Discount Categories', href: '/masters/discount-categories' },

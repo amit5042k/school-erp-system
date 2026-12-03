@@ -15,6 +15,7 @@ export default function TcPage({ searchParams }: { searchParams: { student?: str
   const [student, setStudent] = useState<StudentRow | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [due, setDue] = useState(0);
+  const [held, setHeld] = useState(0);   // caution money / security deposit still to refund
   const [busy, setBusy] = useState(false);
   const { msg, flash } = useFlash();
 
@@ -26,6 +27,8 @@ export default function TcPage({ searchParams }: { searchParams: { student?: str
     api<any>(`/stu/tc/prefill/${studentId}`).then(p => {
       setStudent(p.student);
       setDue(p.fees_due);
+      setHeld(0);
+      api<{ refundable: number }>(`/finance/caution/${studentId}`).then(c => setHeld(c.refundable)).catch(() => {});
       setForm({
         tc_no: p.tc_no, application_date: '', issue_date: p.issue_date, leaving_date: p.leaving_date, last_class: p.last_class,
         qualified_for_promotion: 'Yes', dues_paid: p.dues_paid, working_days: p.working_days, days_present: p.days_present,
@@ -94,6 +97,7 @@ export default function TcPage({ searchParams }: { searchParams: { student?: str
             <div className="mt-3 mb-3 text-gray-600">
               <b>{student.full_name}</b> · {student.admission_no} · {classLabel(student)} · Father: {student.father_name || '—'}
               {due > 0 && <span className="ml-2 badge badge-red">Fees due {fmtMoney(due)}</span>}
+              {held > 0 && <span className="ml-2">Caution money held {fmtMoney(held)} — <Link className="text-brand-600 underline" href={`/finance/caution?student_id=${studentId}`} target="_blank">refund</Link></span>}
             </div>
             <div className="grid md:grid-cols-4 gap-3">
               {input('tc_no', 'TC No', { required: true })}

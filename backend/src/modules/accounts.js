@@ -312,6 +312,31 @@ function postReversal(receiptNo) {
   return true;
 }
 
+// Caution money refunded → Payment voucher: Dr the deposit's fee ledger (where its receipt was credited), Cr Cash/Bank.
+// A cancelled refund cancels its voucher.
+function postRefund(refundNo) {
+  const r = db.prepare('SELECT * FROM fin_refunds WHERE refund_no = ?').get(refundNo);
+  if (!r) return false;
+  const v = db.prepare("SELECT * FROM acc_vouchers WHERE source_type = 'fee_refund' AND source_ref = ? AND status = 'active'").get(refundNo);
+  if (r.cancelled_at) {
+    if (v) db.prepare("UPDATE acc_vouchers SET status = 'cancelled', cancel_reason = ?, cancelled_at = CURRENT_TIMESTAMP WHERE id = ?").run(`Refund cancelled: ${r.cancel_reason || ''}`.slice(0, 300), v.id);
+    return !!v;
+  }
+  if (v) return false;
+  const s = settings();
+  const head = db.prepare(`SELECT f.head FROM fee_payments p JOIN fees f ON f.id = p.fee_id WHERE p.student_id = ? AND f.head IS NOT NULL
+    AND (lower(f.head) LIKE '%caution%' OR lower(f.head) LIKE '%deposit%' OR lower(f.head) LIKE '%refundable%') ORDER BY p.paid_on DESC LIMIT 1`).get(r.student_id)?.head || 'Caution Money';
+  const cashBank = r.mode === 'cash' ? settingsLedger(s.fee_cash_ledger_id, 'fee cash') : settingsLedger(s.fee_bank_ledger_id, 'fee bank');
+  const st = db.prepare('SELECT full_name, admission_no FROM students WHERE id = ?').get(r.student_id) || {};
+  insertVoucher({
+    vtype: 'payment', date: r.refund_date, userId: r.created_by,
+    lines: [{ ledger_id: ledgerByName(head, 'Fee Income'), dr: r.amount, cr: 0 }, { ledger_id: cashBank, dr: 0, cr: r.amount }],
+    narration: `Caution money refund ${r.refund_no} — ${st.full_name || 'Student'} (${st.admission_no || '—'}), ${r.mode}`,
+    reference: r.reference || null, source_type: 'fee_refund', source_ref: r.refund_no,
+  });
+  return true;
+}
+
 // Salary paid → Payment voucher: Dr Salaries (gross), Cr Bank (net), Cr Deductions Payable.
 // Returns what the slip's voucher should be, or null when the slip should have none.
 function salaryPlan(p) {
@@ -435,6 +460,9 @@ events.on('api:change', ({ method, path, body, user, result }) => {
       if (method === 'POST' && path === '/api/finance/collect' && result?.receipt_no) attempt(`receipt ${result.receipt_no}`, () => postReceipt(result.receipt_no));
       const pay = path.match(/^\/api\/fees\/\d+\/pay$/);
       if (method === 'POST' && pay && result?.receipt) attempt(`receipt ${result.receipt}`, () => postReceipt(result.receipt));
+      if (method === 'POST' && /^\/api\/finance\/caution\/\d+\/refund$/.test(path) && result?.refund_no) attempt(`refund ${result.refund_no}`, () => postRefund(result.refund_no));
+      const rf = path.match(/^\/api\/finance\/refund\/([^/]+)\/cancel$/);
+      if (method === 'POST' && rf) { const no = decodeURIComponent(rf[1]); attempt(`refund ${no}`, () => postRefund(no)); }
       const rev = path.match(/^\/api\/finance\/(?:receipt|cheques)\/([^/]+)\/(?:cancel|bounce)$/);
       if (method === 'POST' && rev) { const no = decodeURIComponent(rev[1]); attempt(`reversal of ${no}`, () => postReversal(no)); }
     }

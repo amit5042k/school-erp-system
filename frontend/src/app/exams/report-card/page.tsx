@@ -144,6 +144,11 @@ export default function ReportCardPage() {
   const [classId, setClassId] = useState('');
   const [studentId, setStudentId] = useState('');
   const [students, setStudents] = useState<any[]>([]);
+  // Any student, including those who left or passed out (for old report cards), by admission no or name.
+  const [all, setAll] = useState<any[]>([]);
+  const [q, setQ] = useState('');
+  useEffect(() => { if (staff) api<any[]>('/students').then(setAll).catch(() => {}); }, [staff]);
+  const found = q.trim().length >= 2 ? all.filter(x => `${x.admission_no} ${x.full_name}`.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 30) : [];
   const [picked, setPicked] = useState<number[]>([]);
   const [data, setData] = useState<Data | null>(null);
   const [busy, setBusy] = useState(false);
@@ -183,6 +188,17 @@ export default function ReportCardPage() {
                 <option value="">Whole class</option>
                 {students.map(s => <option key={s.id} value={s.id}>{s.roll_no ? `${s.roll_no}. ` : ''}{s.full_name} ({s.admission_no})</option>)}
               </select></div>
+          )}
+          {staff && (
+            <div><label className="label">Or find any student (including those who left)</label>
+              <input className="input" placeholder="Admission No or name" value={q} onChange={e => setQ(e.target.value)} />
+              {found.length > 0 && (
+                <select className="input mt-1" value={found.some(x => String(x.id) === studentId) ? studentId : ''}
+                  onChange={e => { setStudentId(e.target.value); setClassId(''); }}>
+                  <option value="">-- {found.length} found --</option>
+                  {found.map(x => <option key={x.id} value={x.id}>{x.admission_no} — {x.full_name}{x.status && x.status !== 'active' ? ` (${String(x.status).replace('_', ' ')})` : ''}</option>)}
+                </select>)}
+            </div>
           )}
         </div>
         <div className="mt-3">
