@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
-import { api, localDate } from '@/lib/api';
+import { api, getStoredUser, localDate } from '@/lib/api';
 import { t } from '@/lib/i18n';
 
 type Day = { date: string; weekday: string; in_time: string | null; out_time: string | null; punches: string[] };
@@ -18,6 +18,9 @@ export default function MyTimingPage() {
 
   useEffect(() => {
     setErr(null);
+    // Only a login linked to a staff record has timings (the Super Admin usually isn't one).
+    const me = getStoredUser<any>();
+    if (!me?.linkedId || (me.baseRole || me.role) !== 'teacher') { setData(null); setErr(t('Only staff logins linked to a staff record have in/out timings')); return; }
     api<Data>(`/hr/my-timing?month=${month}`).then(setData).catch(e => { setData(null); setErr(e.message); });
   }, [month]);
 
