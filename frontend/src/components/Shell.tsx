@@ -146,7 +146,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(null);
+      // React handles clicks on the document too, so its stopPropagation can't keep this from running:
+      // ignore clicks inside a menu or on the button that opens it.
+      if ((e.target as HTMLElement | null)?.closest?.('[data-menu]')) return;
+      setMenuOpen(null);
     }
     document.addEventListener('click', onDoc);
     return () => document.removeEventListener('click', onDoc);
@@ -222,6 +225,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               );
             })}
           </ul>
+          <div className="border-t mt-2 pt-2">
+            <Link href="/change-password" onClick={() => setShowNav(false)}
+              className="flex items-center gap-3 px-3 py-2 rounded text-sm text-gray-700 hover:bg-brand-50"><span className="w-5 text-center">🔑</span><span>{t('Change Password')}</span></Link>
+            <button onClick={logout} className="w-full flex items-center gap-3 px-3 py-2 rounded text-sm text-red-600 hover:bg-red-50">
+              <span className="w-5 text-center">⏻</span><span>{t('Logout')}</span>
+            </button>
+          </div>
         </nav>
       </aside>
 
@@ -248,7 +258,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               ))}
             </div>
 
-            <div className="relative" ref={menuRef}>
+            <div className="relative" ref={menuRef} data-menu>
               <button
                 className="relative text-xl px-2"
                 onClick={(e) => { e.stopPropagation(); setMenuOpen(menuOpen === 'notif' ? null : 'notif'); }}
@@ -272,8 +282,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               )}
             </div>
 
-            <div className="relative text-sm">
+            <div className="relative text-sm" data-menu>
               <button
+                aria-label={t('Account menu')}
                 className="flex items-center gap-2"
                 onClick={(e) => { e.stopPropagation(); setMenuOpen(menuOpen === 'user' ? null : 'user'); }}
               >
@@ -288,7 +299,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               {menuOpen === 'user' && (
                 <div className="absolute right-0 mt-2 w-56 bg-white text-gray-700 rounded shadow-lg border text-sm z-50">
                   <Link href="/change-password" className="block px-3 py-2 hover:bg-brand-50 border-b">{t('Change Password')}</Link>
-                  <Link href="/settings" className="block px-3 py-2 hover:bg-brand-50 border-b">{t('My Profile')}</Link>
+                  <Link href="/profile" className="block px-3 py-2 hover:bg-brand-50 border-b">{t('My Profile')}</Link>
                   <div className="px-3 py-2 border-b">
                     <div className="text-[11px] text-gray-500 mb-1">{t('Language')}</div>
                     <div className="flex gap-1">

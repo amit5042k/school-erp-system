@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, getUser } from '@/lib/api';
 
 export type LicenceStatus = {
   mode: 'unlimited' | 'server' | 'file' | 'email';
@@ -35,15 +35,19 @@ export default function LicenceBanner({ licence }: { licence?: LicenceStatus | n
   const own = useLicence();
   const lic = licence === undefined ? own : licence;
   if (!lic || lic.mode === 'unlimited') return null;
+  // Only the school's Super Admin can do anything about the licence; everyone else just needs to know when it's read-only.
+  const me = getUser<any>();
+  const superAdmin = (me?.baseRole || me?.role) === 'admin';
 
   if (lic.readOnly) {
     return (
       <div className="bg-red-600 text-white text-sm px-4 py-2 no-print" role="alert">
-        <b>Read-only:</b> {lic.reason || 'The licence is not active'}. You can view everything, but changes are disabled until the licence is renewed.{' '}
-        <Link href="/licence" className="underline font-semibold">Licence</Link>
+        <b>Read-only:</b> {superAdmin ? (lic.reason || 'The licence is not active') : 'The ERP licence is not active'}. You can view everything, but changes are disabled until the licence is renewed.{' '}
+        {superAdmin ? <Link href="/licence" className="underline font-semibold">Licence</Link> : 'Please contact the school office.'}
       </div>
     );
   }
+  if (!superAdmin) return null;
   const near = lic.days_left != null && lic.days_left <= 30;
   const full = lic.max_students != null && lic.students != null && lic.students >= lic.max_students;
   if (!near && !full) return null;
